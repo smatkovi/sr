@@ -1,7 +1,8 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-sr - Sveriges Radio for MeeGo Harmattan
+SR - Sveriges Radio for MeeGo Harmattan
+Based on harbour-splay by attah
 """
 
 import sys
@@ -17,30 +18,45 @@ from PySide.QtDeclarative import QDeclarativeView
 # Sveriges Radio API
 API_BASE = "https://api.sr.se/api/v2"
 
-# HTTP Stream URLs (kein SSL in QtMultimediaKit)
-# P2 wurde zu P2 Musik umbenannt
-STREAM_MAP = {
-    132: 'http://http-live.sr.se/p1-mp3-192',
-    163: 'http://http-live.sr.se/p2musik-mp3-192',  # P2 -> P2 Musik
-    164: 'http://http-live.sr.se/p3-mp3-192',
-    701: 'http://http-live.sr.se/p4stockholm-mp3-192',
-    2576: 'http://http-live.sr.se/dingata-mp3-192',
-    2562: 'http://http-live.sr.se/p3star-mp3-192',
+# SRs Akamai weist wget seit Herbst 2026 an *seiner Kennung* ab: mit der
+# Vorgabe "Wget/1.21" antwortet jeder Endpunkt -- API wie Strom, ueber https
+# wie ueber http -- mit "403 Forbidden, Server: AkamaiGHost". Mit irgendeiner
+# browseraehnlichen Kennung kommt dieselbe Anfrage als 200 zurueck
+# (am N950 nachgemessen, 15.10.2026). Es liegt nicht an der Adresse: vom
+# Laptop derselben Leitung geht es ohne Weiteres.
+USER_AGENT = ("Mozilla/5.0 (MeeGo; NokiaN9) AppleWebKit/534.13 "
+              "(KHTML, like Gecko) NokiaBrowser/8.5.0 Mobile Safari/534.13")
+
+WGET = '/opt/wunderw/bin/wget'
+
+
+def wget_argv(*args):
+    """wget-Aufruf mit Kennung -- ohne sie kommt von SR nur 403 zurueck."""
+    return [WGET, '--user-agent=' + USER_AGENT] + list(args)
+
+
+# MP3 Stream URLs (HTTPS - brauchen Proxy)
+# API: https://api.sr.se/api/v2/channels/{id}?format=json -> channel.liveaudio.url
+MP3_STREAMS = {
+    132: 'https://www.sverigesradio.se/topsy/direkt/srapi/132.mp3',    # P1
+    2562: 'https://www.sverigesradio.se/topsy/direkt/srapi/2562.mp3',  # P2
+    164: 'https://www.sverigesradio.se/topsy/direkt/srapi/164.mp3',    # P3
+    701: 'https://www.sverigesradio.se/topsy/direkt/srapi/701.mp3',    # P4 Stockholm
+    4951: 'https://www.sverigesradio.se/topsy/direkt/srapi/4951.mp3',  # P4 Plus
 }
 
 # Hauptkanäle
 CHANNELS = [
     {'id': 132, 'name': 'P1'},
-    {'id': 163, 'name': 'P2 Musik'},
+    {'id': 2562, 'name': 'P2'},
     {'id': 164, 'name': 'P3'},
     {'id': 701, 'name': 'P4 Stockholm'},
-    {'id': 2576, 'name': 'Din Gata'},
-    {'id': 2562, 'name': 'P3 Star'},
+    {'id': 4951, 'name': 'P4 Plus'},
 ]
 
 
-class srHelper(QObject):
-    """Backend for sr"""
+class SPlayHelper(QObject):
+    """Backend for S'Play"""
     
     # Signals
     channelsChanged = Signal()
@@ -55,7 +71,7 @@ class srHelper(QObject):
     downloadFinished = Signal()
     
     def __init__(self, parent=None):
-        super(srHelper, self).__init__(parent)
+        super(SPlayHelper, self).__init__(parent)
         self._pending = {}
         
         # Data properties
@@ -76,6 +92,10 @@ class srHelper(QObject):
         self._downloadFile = ''
         self._downloadProc = None
         self._downloadSize = 0
+        
+        # Stream Proxy
+        self._proxyProc = None
+        self._proxyPort = 18080
         
         # Download timer
         self.downloadTimer = QTimer()
@@ -138,11 +158,11 @@ class srHelper(QObject):
         """Fetch URL using wget from wunderw (SSL support)"""
         try:
             # Verwende wunderw wget mit modernem SSL
-            wget_path = '/opt/wunderw/bin/wget'
             proc = subprocess.Popen(
-                [wget_path, '-q', '-O', '-', '--timeout=15', url],
+                wget_argv('-q', '-O', '-', '--timeout=15', url),
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
+                stderr=subprocess.PIPE,
+                close_fds=True
             )
             stdout, stderr = proc.communicate()
             return stdout
@@ -559,7 +579,7 @@ class srHelper(QObject):
     
     @Slot(int)
     def playChannel(self, channelId):
-        """Play live channel using HTTP stream"""
+        """Play live channel using MP3 stream via HTTPS proxy"""
         print u"Playing channel: %d" % channelId
         
         # Find channel info
@@ -569,14 +589,19 @@ class srHelper(QObject):
                 self._playImage = c.get('image', '')
                 break
         
-        # Use HTTP stream URL from map, fallback to generic
-        if channelId in STREAM_MAP:
-            self._playUrl = STREAM_MAP[channelId]
+        # All channels use MP3 streams via HTTPS - need proxy
+        if channelId in MP3_STREAMS:
+            mp3_url = MP3_STREAMS[channelId]
+            print u"Channel MP3 URL: %s" % mp3_url
+            if self._startStreamProxy(mp3_url):
+                self._playUrl = "http://127.0.0.1:%d/stream" % self._proxyPort
+                print u"Stream URL (proxy): %s" % self._playUrl
+                self.playUrlChanged.emit()
+                return
+            print u"Proxy failed!"
         else:
-            # Fallback: versuche generisches Format (HTTP)
-            self._playUrl = "http://http-live.sr.se/p%d-mp3-192" % channelId
+            print u"Unknown channel: %d" % channelId
         
-        print u"Stream URL: %s" % self._playUrl
         self.playUrlChanged.emit()
     
     @Slot(str, str, str)
@@ -592,13 +617,71 @@ class srHelper(QObject):
         print u"Episode URL: %s" % self._playUrl
         self.playUrlChanged.emit()
     
+    def _stopStreamProxy(self):
+        """Stop running stream proxy"""
+        if self._proxyProc:
+            try:
+                self._proxyProc.terminate()
+                self._proxyProc.wait()
+            except:
+                pass
+            self._proxyProc = None
+    
+    def _startStreamProxy(self, streamUrl):
+        """Start stream proxy for HTTPS URL"""
+        import os
+        
+        # Stop any existing proxy
+        self._stopStreamProxy()
+        
+        # Find free port
+        import socket
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.bind(('127.0.0.1', 0))
+        self._proxyPort = s.getsockname()[1]
+        s.close()
+        
+        print u"Starting stream proxy on port %d for %s" % (self._proxyPort, streamUrl)
+        
+        proxy_script = '/opt/sr/stream_proxy.py'
+        if not os.path.exists(proxy_script):
+            print u"Stream proxy script not found!"
+            return False
+        
+        self._proxyProc = subprocess.Popen(
+            ['python', proxy_script, streamUrl, str(self._proxyPort)],
+            stdout=subprocess.PIPE,
+            stderr=sys.stderr
+        )
+        
+        # Wait for READY signal
+        import select
+        for _ in range(50):  # Max 5 seconds
+            if select.select([self._proxyProc.stdout], [], [], 0.1)[0]:
+                line = self._proxyProc.stdout.readline().strip()
+                if line.startswith('READY:'):
+                    print u"Stream proxy ready on port %d" % self._proxyPort
+                    return True
+            if self._proxyProc.poll() is not None:
+                print u"Stream proxy failed to start"
+                return False
+        
+        print u"Stream proxy timeout"
+        return False
+    
     @Slot(str, result=str)
     def getChannelStreamUrl(self, channelId):
-        """Get HTTP stream URL for channel"""
+        """Get HTTP stream URL for channel via proxy"""
         cid = int(channelId) if channelId.isdigit() else 0
-        if cid in STREAM_MAP:
-            return STREAM_MAP[cid]
-        return "http://http-live.sr.se/p%s-mp3-192" % channelId
+        
+        # All channels use MP3 streams via proxy
+        if cid in MP3_STREAMS:
+            mp3_url = MP3_STREAMS[cid]
+            if self._startStreamProxy(mp3_url):
+                return "http://127.0.0.1:%d/stream" % self._proxyPort
+            print u"Stream proxy failed!"
+        
+        return ""
     
     # ==================== DOWNLOAD ====================
     
@@ -623,7 +706,7 @@ class srHelper(QObject):
         print u"Downloading: %s" % title
         
         # Download-Verzeichnis
-        download_dir = u"/home/user/MyDocs/sr"
+        download_dir = u"/home/user/MyDocs/SR"
         if not os.path.exists(download_dir):
             try:
                 os.makedirs(download_dir)
@@ -653,9 +736,10 @@ class srHelper(QObject):
         self._downloadSize = 0
         try:
             proc = subprocess.Popen(
-                ['/opt/wunderw/bin/wget', '--spider', '-S', '--timeout=10', url],
+                wget_argv('--spider', '-S', '--timeout=10', url),
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
+                stderr=subprocess.PIPE,
+                close_fds=True
             )
             _, stderr = proc.communicate()
             for line in stderr.split('\n'):
@@ -673,9 +757,10 @@ class srHelper(QObject):
         self.downloadProgressChanged.emit()
         
         self._downloadProc = subprocess.Popen(
-            ['/opt/wunderw/bin/wget', '-q', '-O', self._downloadFile, url],
+            wget_argv('-q', '-O', self._downloadFile, url),
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE
+            stderr=subprocess.PIPE,
+            close_fds=True
         )
         
         self.downloadTimer.start(500)
@@ -728,7 +813,7 @@ class srHelper(QObject):
         import os
         import re
         
-        download_dir = u"/home/user/MyDocs/sr"
+        download_dir = u"/home/user/MyDocs/SR"
         safe_name = self._sanitizeFilename(name)
         
         # Extrahiere Episode-ID aus URL
@@ -774,7 +859,7 @@ class srHelper(QObject):
         if not url or not title:
             return False
         
-        download_dir = u"/home/user/MyDocs/sr"
+        download_dir = u"/home/user/MyDocs/SR"
         if not os.path.exists(download_dir):
             return False
         
@@ -803,15 +888,15 @@ class srHelper(QObject):
 
 
 def main():
-    print u"=== sr 1.3.4 Starting ==="
+    print u"=== SR 1.4.1 Starting ==="
     
     app = QApplication(sys.argv)
-    app.setApplicationName("sr")
+    app.setApplicationName("SR")
     
     view = QDeclarativeView()
-    view.setWindowTitle("sr")
+    view.setWindowTitle("SR")
     
-    helper = srHelper()
+    helper = SPlayHelper()
     view.rootContext().setContextProperty("sr", helper)
     
     qml_path = "/opt/sr/qml/main.qml"

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SR
+Comment=Sveriges Radio
+Icon=/usr/share/icons/hicolor/80x80/apps/sr.png
+Exec=/opt/sr/sr
+Terminal=false
+Categories=AudioVideo;Audio;

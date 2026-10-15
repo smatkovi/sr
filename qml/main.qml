@@ -216,7 +216,7 @@ PageStackWindow {
                         spacing: 8
                         
                         Label {
-                            text: "S'Play"
+                            text: "SR"
                             font.pixelSize: 22
                             font.bold: true
                             color: "#00d4aa"
