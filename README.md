@@ -10,6 +10,13 @@ Architecture-independent `.deb`, the same package serves both devices.
 
 ![icon](icons/sr-80.png)
 
+## 1.4.2: P2 stream moved
+
+SR now redirects `srapi/2562.mp3` (P2) to `/reserv`, which answers 403, so P2
+went silent. The P2 stream now lives under the old channel id 163
+(`srapi/163.mp3` -> `live1.sr.se/p2-mp3-96`); the app keeps 2562 for the
+schedule API and only plays the 163 stream.
+
 ## 1.4.1: SR's Akamai answers 403 to wget
 
 The app went silent and showed no programme data. The cause is outside the
@@ -86,9 +93,9 @@ itself was gone.
 ## Building and installing
 
 ```sh
-tools/build-deb.sh                      # -> build/sr_1.4.1_all.deb
+tools/build-deb.sh                      # -> build/sr_1.4.2_all.deb
 sudo dpkg -r sr                         # only if the OpenRepos build is installed
-sudo aegis-dpkg -i /home/user/sr_1.4.1_all.deb
+sudo aegis-dpkg -i /home/user/sr_1.4.2_all.deb
 ```
 
 `aegis-dpkg`, not `dpkg` — otherwise aegis refuses to start anything from the

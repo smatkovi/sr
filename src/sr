@@ -39,7 +39,9 @@ def wget_argv(*args):
 # API: https://api.sr.se/api/v2/channels/{id}?format=json -> channel.liveaudio.url
 MP3_STREAMS = {
     132: 'https://www.sverigesradio.se/topsy/direkt/srapi/132.mp3',    # P1
-    2562: 'https://www.sverigesradio.se/topsy/direkt/srapi/2562.mp3',  # P2
+    # Seit Ende 2026 leitet 2562.mp3 auf /reserv (403); der P2-Strom liegt
+    # jetzt unter dem alten Kanal 163 (live1.sr.se/p2-mp3-96).
+    2562: 'https://www.sverigesradio.se/topsy/direkt/srapi/163.mp3',  # P2
     164: 'https://www.sverigesradio.se/topsy/direkt/srapi/164.mp3',    # P3
     701: 'https://www.sverigesradio.se/topsy/direkt/srapi/701.mp3',    # P4 Stockholm
     4951: 'https://www.sverigesradio.se/topsy/direkt/srapi/4951.mp3',  # P4 Plus
@@ -888,7 +890,7 @@ class SPlayHelper(QObject):
 
 
 def main():
-    print u"=== SR 1.4.1 Starting ==="
+    print u"=== SR 1.4.2 Starting ==="
     
     app = QApplication(sys.argv)
     app.setApplicationName("SR")

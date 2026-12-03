@@ -2,7 +2,7 @@
 # Packt SR in ein Harmattan-.deb.
 #
 #   tools/build-deb.sh            # Fassung aus src/sr
-#   tools/build-deb.sh 1.4.1
+#   tools/build-deb.sh 1.4.2
 set -e
 cd "$(dirname "$0")/.."
 
