@@ -890,7 +890,7 @@ class SPlayHelper(QObject):
 
 
 def main():
-    print u"=== SR 1.4.2 Starting ==="
+    print u"=== SR 1.4.3 Starting ==="
     
     app = QApplication(sys.argv)
     app.setApplicationName("SR")

@@ -35,8 +35,8 @@ Replaces: sr (<< $VERSION)
 Depends: python, python-pyside.qtcore, python-pyside.qtgui, python-pyside.qtdeclarative, libqtm-multimedia
 Description: Sveriges Radio for MeeGo Harmattan
  Listen to Swedish Radio live streams and on-demand content.
- v$VERSION: wget sends a browser user agent -- SR's Akamai answers 403
- to wget's own, which left the app without data and without sound.
+ v$VERSION: live streams keep a few seconds in reserve and reconnect on
+ their own after a network drop, instead of cutting out.
 XB-Maemo-Display-Name: SR
 XB-Maemo-Icon-26: /usr/share/icons/hicolor/80x80/apps/sr.png
 CONTROL

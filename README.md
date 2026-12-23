@@ -10,6 +10,30 @@ Architecture-independent `.deb`, the same package serves both devices.
 
 ![icon](icons/sr-80.png)
 
+## 1.4.3: fewer dropouts on live channels
+
+Not the CPU: the stream is MP3 at ~150 kbit/s (despite the name
+`p2-mp3-96`), which the N9 decodes on the side. The dropouts came from the
+chain wget → proxy → gstreamer, which had almost no reserve and ended the
+stream for good when wget lost the connection.
+
+`stream_proxy.py` now
+
+* runs wget on its own thread into a buffer and **restarts it after 6 s
+  without data** (backoff 1–8 s), while gstreamer keeps playing;
+* collects **~5 s before the first byte** goes to the player, so it starts
+  with a reserve;
+* **trims the repeated burst** after a reconnect. SR's server
+  (`rocketstreamingserver` on `edge1.sr.se`) opens every connection with a
+  burst of the last seconds, re-encoded per connection, so the bytes never
+  match. The repeat is estimated as burst length minus the gap, using the
+  byte rate measured on the previous connection, and cut at an MP3 frame
+  header.
+
+`tests/test_proxy.py` drives the proxy with `tests/fake_wget.py` (a stream
+that stalls once and is re-encoded on reconnect); the seam is off by one
+frame.
+
 ## 1.4.2: P2 stream moved
 
 SR now redirects `srapi/2562.mp3` (P2) to `/reserv`, which answers 403, so P2
@@ -89,13 +113,14 @@ itself was gone.
 | `tools/mkdeb.py` | ar + tar packer — Harmattan's dpkg predates xz |
 | `tools/release.sh` | publishes the package as a GitHub release |
 | `tests/strompruefung.py` | fetches data and pulls live bytes, without the UI |
+| `tests/test_proxy.py` | proxy against a fake stream: stall, reconnect, seam check (PC, Python 3) |
 
 ## Building and installing
 
 ```sh
-tools/build-deb.sh                      # -> build/sr_1.4.2_all.deb
+tools/build-deb.sh                      # -> build/sr_1.4.3_all.deb
 sudo dpkg -r sr                         # only if the OpenRepos build is installed
-sudo aegis-dpkg -i /home/user/sr_1.4.2_all.deb
+sudo aegis-dpkg -i /home/user/sr_1.4.3_all.deb
 ```
 
 `aegis-dpkg`, not `dpkg` — otherwise aegis refuses to start anything from the
