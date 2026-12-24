@@ -156,6 +156,7 @@ class Fetcher(threading.Thread):
         self.buf = buf
         self.running = True
         self.proc = None
+        self.lock = threading.Lock()
         self.tail = b""
         self.connects = 0
         self.rate = float(DEFAULT_RATE)
@@ -166,7 +167,11 @@ class Fetcher(threading.Thread):
         self._kill()
 
     def _kill(self):
-        p = self.proc
+        self.lock.acquire()
+        try:
+            p, self.proc = self.proc, None
+        finally:
+            self.lock.release()
         if p is None:
             return
         try:
@@ -177,7 +182,6 @@ class Fetcher(threading.Thread):
             p.wait()
         except Exception:
             pass
-        self.proc = None
 
     def _spawn(self):
         devnull = open(os.devnull, "wb")
@@ -191,7 +195,7 @@ class Fetcher(threading.Thread):
                 close_fds=True)
         finally:
             devnull.close()
-        return self.proc.stdout.fileno()
+        return self.proc.stdout.fileno(), self.proc.pid
 
     def _trim_burst(self, pending, began, now, last_old):
         """Cut the start of a new connection that repeats audio already
@@ -222,13 +226,13 @@ class Fetcher(threading.Thread):
         while self.running:
             self.connects += 1
             try:
-                fd = self._spawn()
+                fd, pid = self._spawn()
             except Exception as e:
                 log("wget did not start: %s" % e)
                 time.sleep(backoff)
                 backoff = min(backoff * 2, 8.0)
                 continue
-            log("connection %d, wget pid %d" % (self.connects, self.proc.pid))
+            log("connection %d, wget pid %d" % (self.connects, pid))
             got = 0
             began = time.time()
             last = began
@@ -334,6 +338,7 @@ def stream_proxy(url, port):
     sys.stdout.flush()
 
     sock.settimeout(1.0)
+    clients = []
     try:
         while True:
             try:
@@ -344,12 +349,19 @@ def stream_proxy(url, port):
             t = threading.Thread(target=serve_client, args=(client, buf))
             t.daemon = True
             t.start()
+            clients = [c for c in clients if c.is_alive()] + [t]
     except KeyboardInterrupt:
         pass
     except Exception as e:
         log("accept error: %s" % e)
     finally:
+        # stop and join everything before the interpreter shuts down, or
+        # Python 2.6 tears the module down under the running threads
         fetcher.stop()
+        buf.close()
+        fetcher.join(3)
+        for t in clients:
+            t.join(2)
         sock.close()
 
 

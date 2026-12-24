@@ -10,6 +10,13 @@ Architecture-independent `.deb`, the same package serves both devices.
 
 ![icon](icons/sr-80.png)
 
+## 1.4.4: clean shutdown
+
+On the device (Python 2.6) the proxy printed tracebacks when the app stopped
+it: the fetcher thread and the main thread both reaped wget, and the daemon
+threads were still running while the interpreter tore down its modules. Now
+wget is reaped once under a lock, and all threads are joined before exit.
+
 ## 1.4.3: fewer dropouts on live channels
 
 Not the CPU: the stream is MP3 at ~150 kbit/s (despite the name
@@ -118,9 +125,9 @@ itself was gone.
 ## Building and installing
 
 ```sh
-tools/build-deb.sh                      # -> build/sr_1.4.3_all.deb
+tools/build-deb.sh                      # -> build/sr_1.4.4_all.deb
 sudo dpkg -r sr                         # only if the OpenRepos build is installed
-sudo aegis-dpkg -i /home/user/sr_1.4.3_all.deb
+sudo aegis-dpkg -i /home/user/sr_1.4.4_all.deb
 ```
 
 `aegis-dpkg`, not `dpkg` — otherwise aegis refuses to start anything from the
